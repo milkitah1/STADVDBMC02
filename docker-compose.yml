@@ -1,0 +1,29 @@
+# Step 2: three nodes = three MySQL instances (homogeneous schema).
+# Node 1 = central (all rows), Node 2 = pickup months Jan-Jun, Node 3 = Jul-Dec.
+# For real multi-machine deployment run one service per VM and point DB1_HOST/DB2_HOST/DB3_HOST at them.
+x-db: &db
+  image: mysql:8.0
+  environment: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: mco2 }
+  command: --innodb-lock-wait-timeout=10
+  healthcheck:
+    test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+    interval: 5s
+    timeout: 3s
+    retries: 60
+services:
+  db1:
+    <<: *db
+    container_name: mco2-node1
+    ports: ["3407:3306"]
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro", "./db/seed/node1.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro", "mco2db1:/var/lib/mysql"]
+  db2:
+    <<: *db
+    container_name: mco2-node2
+    ports: ["3408:3306"]
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro", "./db/seed/node2.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro", "mco2db2:/var/lib/mysql"]
+  db3:
+    <<: *db
+    container_name: mco2-node3
+    ports: ["3409:3306"]
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro", "./db/seed/node3.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro", "mco2db3:/var/lib/mysql"]
+volumes: { mco2db1: {}, mco2db2: {}, mco2db3: {} }

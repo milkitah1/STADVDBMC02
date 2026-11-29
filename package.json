@@ -1,0 +1,2 @@
+{ "name": "mco2-ddb", "version": "1.0.0", "scripts": { "verify": "node tests/verify_step2.js", "step3": "node tests/step3.js" },
+  "dependencies": { "mysql2": "^3.11.0" } }
