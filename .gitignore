@@ -1,3 +1,5 @@
 node_modules/
 db/seed/
 tests/results/
+.env.cloud
+.claude/

@@ -14,7 +14,7 @@ const pools = {};
 for (const n of NODES) {
   pools[n] = mysql.createPool({
     host: process.env[`DB${n}_HOST`] || '127.0.0.1', port: +(process.env[`DB${n}_PORT`] || DEFAULT_PORT[n]),
-    user: 'root', password: 'root', database: 'mco2', connectionLimit: 30, dateStrings: true, decimalNumbers: true,
+    user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || 'root', database: process.env.DB_NAME || 'mco2', connectionLimit: 30, dateStrings: true, decimalNumbers: true,
   });
 }
 const state = { isolation: 'REPEATABLE READ', down: { 1: false, 2: false, 3: false } };
