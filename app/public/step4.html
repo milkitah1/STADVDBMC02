@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MCO2 Distributed Database - Step 4 Failure &amp; Recovery</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --card: #181b22;
+        --border: #2a2f3a;
+        --text: #e6e8ee;
+        --muted: #9aa3b2;
+        --blue: #6ea8fe;
+        --green: #4ade80;
+        --red: #f87171;
+        --amber: #fbbf24;
+      }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: sans-serif;
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 24px 16px;
+      }
+      h1 {
+        font-size: 1.6rem;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 0 0 12px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      a {
+        color: var(--blue);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .box {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px 20px;
+        margin-top: 16px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .row > * {
+        flex: 1;
+        min-width: 210px;
+      }
+      .node {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .node.here {
+        border-color: var(--blue);
+      }
+      .node.down {
+        border-color: var(--red);
+        opacity: 0.92;
+      }
+      .node b {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .badge {
+        display: inline-block;
+        font-size: 0.75rem;
+        font-weight: bold;
+        padding: 2px 7px;
+        border-radius: 999px;
+        margin-right: 6px;
+        border: 1px solid var(--border);
+      }
+      .badge.up {
+        color: var(--green);
+        border-color: var(--green);
+      }
+      .badge.down {
+        color: var(--red);
+        border-color: var(--red);
+      }
+      .badge.warn {
+        color: var(--amber);
+        border-color: var(--amber);
+      }
+      .node-meta {
+        margin-top: 8px;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .node-actions {
+        margin-top: 8px;
+        display: flex;
+        gap: 6px;
+      }
+      input,
+      select,
+      button {
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 0.95rem;
+        margin: 3px 0;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--blue);
+      }
+      .btn-sm {
+        padding: 4px 9px;
+        font-size: 0.8rem;
+      }
+      .btn-danger:hover {
+        border-color: var(--red);
+        color: var(--red);
+      }
+      .btn-ok:hover {
+        border-color: var(--green);
+        color: var(--green);
+      }
+      .big {
+        background: var(--card);
+        text-align: left;
+        width: 100%;
+        padding: 12px;
+      }
+      .big span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin-top: 4px;
+      }
+      #banner {
+        border-radius: 10px;
+        padding: 12px 16px;
+        font-weight: bold;
+        border: 1px solid var(--border);
+      }
+      .good {
+        color: var(--green);
+        border-color: var(--green) !important;
+      }
+      .bad {
+        color: var(--red);
+        border-color: var(--red) !important;
+      }
+      .warn {
+        color: var(--amber);
+        border-color: var(--amber) !important;
+      }
+      hr.sep {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: 12px 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.9rem;
+      }
+      th {
+        color: var(--muted);
+        font-weight: normal;
+      }
+      pre {
+        background: var(--bg);
+        border-radius: 10px;
+        padding: 12px;
+        overflow-x: auto;
+        font-size: 0.8rem;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--muted);
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="topbar">
+      <div>
+        <h1>Step 4: Global Failure &amp; Recovery</h1>
+        <p class="muted">
+          Simulate node crashes during concurrent insert/update transactions,
+          inspect queued replication in the outbox, and recover to global
+          consistency.
+        </p>
+      </div>
+      <a href="/">&larr; Back to Steps 2 &amp; 3 Demo</a>
+    </div>
+
+    <!-- Node Status & Crash/Recover Controls -->
+    <div class="row" style="margin-top: 12px">
+      <div class="node" id="node1">
+        <b>Node 1 - Central</b><span class="muted">Has every trip</span>
+        <div class="node-meta" id="meta1">Checking status...</div>
+        <div class="node-actions">
+          <button class="btn-sm btn-danger" onclick="crashNode(1)">Crash</button>
+          <button class="btn-sm btn-ok" onclick="recoverNode(1)">Recover</button>
+        </div>
+      </div>
+      <div class="node" id="node2">
+        <b>Node 2</b><span class="muted">Trips from Jan - Jun</span>
+        <div class="node-meta" id="meta2">Checking status...</div>
+        <div class="node-actions">
+          <button class="btn-sm btn-danger" onclick="crashNode(2)">Crash</button>
+          <button class="btn-sm btn-ok" onclick="recoverNode(2)">Recover</button>
+        </div>
+      </div>
+      <div class="node" id="node3">
+        <b>Node 3</b><span class="muted">Trips from Jul - Dec</span>
+        <div class="node-meta" id="meta3">Checking status...</div>
+        <div class="node-actions">
+          <button class="btn-sm btn-danger" onclick="crashNode(3)">Crash</button>
+          <button class="btn-sm btn-ok" onclick="recoverNode(3)">Recover</button>
+        </div>
+      </div>
+    </div>
+    <p class="muted" style="margin-top: 8px">
+      Connected via <b id="me">...</b> (blue border).
+      <button class="btn-sm" style="margin-left: 8px" onclick="refreshStatus()">
+        Refresh status
+      </button>
+      <button class="btn-sm" onclick="flushOutboxes()">Flush outboxes</button>
+      <button class="btn-sm" onclick="checkAll()">Check global consistency</button>
+    </p>
+
+    <!-- Step 4 Case Demonstrations -->
+    <div class="box">
+      <h2>1. Simulate Step 4 Cases (#1 - #4)</h2>
+      <p class="muted">
+        Pick which fragment node (Node 2 or Node 3) to test. Cases #2 and #4 can
+        run right after Cases #1/#3 or standalone in one click.
+      </p>
+      <div style="margin-bottom: 10px">
+        Target fragment node:
+        <select id="step4Frag">
+          <option value="2">Node 2 (Jan - Jun)</option>
+          <option value="3">Node 3 (Jul - Dec)</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="big" onclick="runStep4('1')">
+          Case #1: Fragment &rarr; Central replication fails
+          <span
+            >Crashes Central (Node 1), runs concurrent INSERT + UPDATE on the
+            fragment node + failover READ. Writes commit locally and queue in
+            outbox.</span
+          >
+        </button>
+        <button class="big" onclick="runStep4('2')">
+          Case #2: Central recovers missed writes
+          <span
+            >Brings Central (Node 1) back online while concurrent transactions
+            run. Replays outbox + catch-up and verifies global
+            consistency.</span
+          >
+        </button>
+      </div>
+      <div class="row" style="margin-top: 8px">
+        <button class="big" onclick="runStep4('3')">
+          Case #3: Central &rarr; Fragment replication fails
+          <span
+            >Crashes Node 2/3, runs concurrent INSERT + UPDATE at Central
+            (Node 1) + failover READ. Writes commit at Central and queue in
+            outbox.</span
+          >
+        </button>
+        <button class="big" onclick="runStep4('4')">
+          Case #4: Fragment node recovers missed writes
+          <span
+            >Brings Node 2/3 back online while concurrent transactions run on
+            Central. Replays outbox + catch-up and verifies global
+            consistency.</span
+          >
+        </button>
+      </div>
+    </div>
+
+    <!-- Manual Failover & Insert/Update Sandbox -->
+    <div class="box">
+      <h2>2. Manual Failover &amp; Outbox Sandbox</h2>
+      <p class="muted">
+        Crash any node above, then read, update, delete, or insert a trip to see
+        failover shielding and outbox queueing in action.
+      </p>
+      <input id="id" type="number" placeholder="Trip ID" />
+      <button onclick="randomTrip(2)">Random Jan-Jun trip</button>
+      <button onclick="randomTrip(3)">Random Jul-Dec trip</button>
+      <br />
+      Coordinator node:
+      <select id="node">
+        <option>1</option>
+        <option>2</option>
+        <option>3</option>
+      </select>
+      <button onclick="doRead()">Read</button>
+      <button onclick="doCopies()">Inspect copies</button>
+      <br />
+      <input id="fare" type="number" step="0.01" placeholder="New fare" />
+      <button onclick="doWrite('update')">Update fare</button>
+      <button onclick="doWrite('delete')">Delete trip</button>
+      <hr class="sep" />
+      <p class="muted">
+        Insert a new trip (month routes to Node 2 for Jan-Jun or Node 3 for
+        Jul-Dec):
+      </p>
+      <input
+        id="insPickup"
+        type="text"
+        value="2025-03-15 10:30:00"
+        placeholder="YYYY-MM-DD HH:MM:SS"
+        style="width: 190px"
+      />
+      <input
+        id="insFare"
+        type="number"
+        step="0.01"
+        value="24.50"
+        placeholder="Fare"
+        style="width: 85px"
+      />
+      <input
+        id="insDist"
+        type="number"
+        step="0.1"
+        value="3.2"
+        placeholder="Dist"
+        style="width: 75px"
+      />
+      <input
+        id="insLoc"
+        type="number"
+        value="142"
+        placeholder="PU Loc"
+        style="width: 75px"
+      />
+      <input
+        id="insPay"
+        type="number"
+        value="1"
+        placeholder="Pay"
+        style="width: 60px"
+      />
+      <button onclick="doInsert()">Insert trip</button>
+    </div>
+
+    <!-- Results -->
+    <div class="box">
+      <h2>Result</h2>
+      <div id="banner" class="muted">Nothing yet. Run a Step 4 case above.</div>
+      <div id="stepsArea"></div>
+      <div id="outboxArea"></div>
+      <div id="copiesArea"></div>
+      <details>
+        <summary>Show raw JSON</summary>
+        <pre id="raw"></pre>
+      </details>
+    </div>
+
+    <script>
+      var $ = function (id) {
+        return document.getElementById(id);
+      };
+      var myNodeId = 1;
+
+      async function api(url, body) {
+        var options = {};
+        if (body !== undefined) {
+          options = {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          };
+        }
+        var response = await fetch(url, options);
+        return response.json();
+      }
+
+      function safe(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      }
+
+      function showBanner(state, text) {
+        $("banner").className =
+          state === "warn" ? "warn" : state ? "good" : "bad";
+        $("banner").innerHTML = safe(text);
+      }
+
+      function showRaw(data) {
+        $("raw").textContent = JSON.stringify(data, null, 2);
+      }
+
+      function clearTables() {
+        $("stepsArea").innerHTML = "";
+        $("outboxArea").innerHTML = "";
+        $("copiesArea").innerHTML = "";
+      }
+
+      function renderNodeStatus(statusObj) {
+        if (!statusObj || !statusObj.nodes) return;
+        for (var n = 1; n <= 3; n++) {
+          var st = statusObj.nodes[n];
+          if (!st) continue;
+          var cls = "node";
+          if (n === myNodeId) cls += " here";
+          if (!st.up) cls += " down";
+          $("node" + n).className = cls;
+
+          var badge = st.up
+            ? "<span class='badge up'>UP</span>"
+            : "<span class='badge down'>DOWN</span>";
+          var outboxText =
+            st.pendingOutbox === null
+              ? "Outbox: unreachable"
+              : "Outbox: " +
+                (st.pendingOutbox > 0
+                  ? "<span class='badge warn'>" + st.pendingOutbox + " queued</span>"
+                  : "0");
+          $("meta" + n).innerHTML = badge + outboxText;
+        }
+      }
+
+      async function refreshStatus() {
+        try {
+          var st = await api("/api/step4/status");
+          if (st.nodeId) {
+            myNodeId = st.nodeId;
+            $("me").textContent = "Node " + st.nodeId;
+          }
+          renderNodeStatus(st);
+          return st;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function showSteps(steps) {
+        var html =
+          "<table><tr><th>Node</th><th>What happened</th><th>Result</th><th>Time</th></tr>";
+        for (var i = 0; i < steps.length; i++) {
+          var s = steps[i];
+          var result = s.result || "Done";
+          if (s.error) {
+            result = "Error: " + s.error;
+          } else if (s.fare !== undefined) {
+            result = "Saw fare " + s.fare;
+            if (s.servedBy && s.servedBy != s.node)
+              result += " (FAILOVER to Node " + s.servedBy + ")";
+          } else if (s.replication) {
+            var parts = [];
+            for (var node in s.replication)
+              parts.push("node " + node + ": " + s.replication[node]);
+            result = "Replication -> " + parts.join(", ");
+          }
+          html +=
+            "<tr><td>Node " +
+            s.node +
+            "</td><td>" +
+            safe(s.action) +
+            "</td><td>" +
+            safe(result) +
+            "</td><td>" +
+            (s.ms !== undefined ? s.ms + " ms" : "") +
+            "</td></tr>";
+        }
+        $("stepsArea").innerHTML =
+          "<p class='muted' style='margin-top:14px'>Concurrent Transactions &amp; System Actions</p>" +
+          html +
+          "</table>";
+      }
+
+      function showOutbox(pendingOutbox, outboxDetails) {
+        if (!pendingOutbox) return;
+        var summary = [];
+        for (var n = 1; n <= 3; n++) {
+          var c = pendingOutbox[n];
+          summary.push("Node " + n + ": " + (c === null ? "DOWN" : c + " queued"));
+        }
+        var html =
+          "<p class='muted' style='margin-top:14px'>Pending Outbox Queue (" +
+          safe(summary.join(" | ")) +
+          ")</p>";
+        if (outboxDetails) {
+          var rows = [];
+          for (var src in outboxDetails) {
+            var list = outboxDetails[src];
+            if (!Array.isArray(list)) continue;
+            for (var i = 0; i < list.length; i++) rows.push({ src: src, item: list[i] });
+          }
+          if (rows.length > 0) {
+            html +=
+              "<table><tr><th>Source &rarr; Target</th><th>Trip ID</th><th>Attempts</th><th>Last Error</th></tr>";
+            for (var j = 0; j < rows.length; j++) {
+              var x = rows[j];
+              html +=
+                "<tr><td>Node " +
+                x.src +
+                " &rarr; Node " +
+                x.item.target +
+                "</td><td>" +
+                x.item.trip_id +
+                "</td><td>" +
+                x.item.attempts +
+                "</td><td>" +
+                safe(x.item.last_error || "") +
+                "</td></tr>";
+            }
+            html += "</table>";
+          }
+        }
+        $("outboxArea").innerHTML = html;
+      }
+
+      function renderCopyTable(title, copies) {
+        var html =
+          "<p class='muted' style='margin-top:14px'>" +
+          safe(title) +
+          "</p><table><tr><th>Node</th><th>Fare</th><th>Version</th><th>Deleted?</th></tr>";
+        for (var node in copies) {
+          var row = copies[node];
+          if (row && row._down) {
+            html +=
+              "<tr><td>Node " +
+              node +
+              "</td><td colspan='3' style='color:var(--red)'>DOWN (unreachable)</td></tr>";
+          } else if (row) {
+            html +=
+              "<tr><td>Node " +
+              node +
+              "</td><td>" +
+              row.fare_amount +
+              "</td><td>" +
+              row.version +
+              "</td><td>" +
+              (row.is_deleted ? "yes" : "no") +
+              "</td></tr>";
+          } else {
+            html +=
+              "<tr><td>Node " +
+              node +
+              "</td><td colspan='3'>(not found)</td></tr>";
+          }
+        }
+        return html + "</table>";
+      }
+
+      function showAffectedTrips(trips) {
+        if (!trips || !trips.length) return;
+        var html = "";
+        for (var i = 0; i < trips.length; i++) {
+          var t = trips[i];
+          var label =
+            "Trip " +
+            t.tripId +
+            " (" +
+            t.type.toUpperCase() +
+            ") - " +
+            (t.consistent ? "MATCHES" : "OUT OF SYNC / NODE DOWN");
+          html += renderCopyTable(label, t.copies);
+        }
+        $("copiesArea").innerHTML = html;
+      }
+
+      async function crashNode(n) {
+        clearTables();
+        var r = await api("/api/step4/node/" + n + "/crash", {});
+        showRaw(r);
+        if (r.error) return showBanner(false, r.error);
+        renderNodeStatus(r.status);
+        showBanner(
+          "warn",
+          "Node " + n + " crashed (DOWN). Users remain shielded via surviving replicas.",
+        );
+      }
+
+      async function recoverNode(n) {
+        clearTables();
+        showBanner("warn", "Recovering Node " + n + "...");
+        var r = await api("/api/step4/node/" + n + "/recover", {});
+        showRaw(r);
+        if (r.error) return showBanner(false, r.error);
+        renderNodeStatus(r.status);
+        var rec = r.recovery || {};
+        var msg =
+          "Node " +
+          n +
+          " recovered (outbox replayed: " +
+          (rec.pushedFromOutbox || 0) +
+          ", catch-up pulled: " +
+          (rec.pulledByCatchUp || 0) +
+          ")";
+        if (r.consistent === true) msg += " — GLOBAL CONSISTENT";
+        if (r.consistent === false) msg += " — MISMATCH DETECTED";
+        showBanner(r.consistent !== false, msg);
+      }
+
+      async function flushOutboxes() {
+        var r = await api("/api/step4/flush", {});
+        showRaw(r);
+        if (r.error) return showBanner(false, r.error);
+        renderNodeStatus(r.status);
+        showBanner(true, "Flushed " + r.flushed + " queued outbox entries.");
+      }
+
+      async function checkAll() {
+        clearTables();
+        var r = await api("/api/consistency");
+        showRaw(r);
+        if (r.error) return showBanner(false, r.error);
+        showBanner(
+          r.consistent,
+          r.consistent
+            ? "CONSISTENT — Node 1 matches Node 2 + Node 3"
+            : "MISMATCH detected between Node 1 and Node 2 / Node 3",
+        );
+        await refreshStatus();
+      }
+
+      async function runStep4(c) {
+        showBanner("warn", "Running Step 4 Case #" + c + "...");
+        clearTables();
+        var r = await api("/api/step4/case/" + c, {
+          fragmentNode: +$("step4Frag").value,
+          id: $("id").value || undefined,
+        });
+        showRaw(r);
+        if (r.error) return showBanner(false, r.error);
+        renderNodeStatus(r.status);
+        if (c === "1" || c === "3") {
+          showBanner(
+            r.queuedReplication ? "warn" : false,
+            r.title +
+              (r.queuedReplication
+                ? " — LOCAL COMMITS OK, REPLICATION QUEUED"
+                : " — UNEXPECTED REPLICATION STATE"),
+          );
+        } else {
+          showBanner(
+            r.consistent,
+            (r.consistent ? "RECOVERED & CONSISTENT" : "RECOVERY MISMATCH") +
+              " — " +
+              r.title,
+          );
+        }
+        showSteps(r.steps || []);
+        showOutbox(r.pendingOutbox, r.outboxDetails);
+        showAffectedTrips(r.affectedTrips || []);
+      }
+
+      async function randomTrip(node) {
+        var r = await api("/api/step4/random?node=" + (node || 2));
+        showRaw(r);
+        clearTables();
+        if (r.error) return showBanner(false, r.error);
+        $("id").value = r.trip_id;
+        $("fare").value = r.fare_amount;
+        showBanner(
+          true,
+          "Picked trip " +
+            r.trip_id +
+            " (pickup " +
+            r.pickup_datetime +
+            ", fare " +
+            r.fare_amount +
+            ")",
+        );
+      }
+
+      async function doRead() {
+        var reqNode = $("node").value;
+        var r = await api("/api/step4/read", { node: reqNode, id: $("id").value });
+        showRaw(r);
+        clearTables();
+        if (r.error) return showBanner(false, r.error);
+        if (!r.row) return showBanner(false, "Trip not found");
+        var msg = "Trip " + r.row.trip_id + " read from Node " + r.servedBy;
+        if (r.failover) msg += " (FAILOVER: Node " + reqNode + " was down!)";
+        showBanner(true, msg);
+        showSteps([
+          { node: reqNode, servedBy: r.servedBy, action: "read", fare: r.row.fare_amount, ms: r.ms },
+        ]);
+      }
+
+      async function doCopies() {
+        var id = $("id").value;
+        if (!id) return showBanner(false, "Enter a Trip ID first");
+        clearTables();
+        var c = await api("/api/step4/copies/" + id);
+        showRaw(c);
+        if (c.error) return showBanner(false, c.error);
+        showBanner(
+          c.consistent ? true : "warn",
+          "Trip " + id + " copies: " + (c.consistent ? "CONSISTENT" : "OUT OF SYNC / NODE DOWN"),
+        );
+        $("copiesArea").innerHTML = renderCopyTable("Trip " + id + " across nodes", c.out);
+      }
+
+      async function doWrite(type) {
+        var reqNode = $("node").value;
+        var r = await api("/api/step4/write", {
+          node: reqNode,
+          type: type,
+          id: $("id").value,
+          fields: { fare_amount: $("fare").value },
+        });
+        showRaw(r);
+        clearTables();
+        if (r.error) return showBanner(false, r.error);
+        var queued = Object.values(r.replication || {}).indexOf("queued") !== -1;
+        var text = type + " committed at Node " + r.handledBy;
+        if (r.failover) text += " (FAILOVER: Node " + reqNode + " was down)";
+        if (queued) text += " — replication QUEUED";
+        showBanner(queued ? "warn" : true, text);
+        showSteps([{ node: r.handledBy, action: type, replication: r.replication, ms: r.ms }]);
+        var c = await api("/api/step4/copies/" + $("id").value);
+        if (!c.error) $("copiesArea").innerHTML = renderCopyTable("Trip " + $("id").value + " across nodes", c.out);
+        await refreshStatus();
+      }
+
+      async function doInsert() {
+        var reqNode = $("node").value;
+        var r = await api("/api/step4/write", {
+          node: reqNode,
+          type: "insert",
+          fields: {
+            pickup_datetime: $("insPickup").value.trim(),
+            fare_amount: $("insFare").value,
+            trip_distance: $("insDist").value,
+            pu_location_id: $("insLoc").value,
+            payment_type: $("insPay").value,
+          },
+        });
+        showRaw(r);
+        clearTables();
+        if (r.error) return showBanner(false, r.error);
+        $("id").value = r.row.trip_id;
+        $("fare").value = r.row.fare_amount;
+        var queued = Object.values(r.replication || {}).indexOf("queued") !== -1;
+        var text = "Inserted trip " + r.row.trip_id + " at Node " + r.handledBy;
+        if (r.failover) text += " (FAILOVER from down Node " + reqNode + ")";
+        if (queued) text += " — replication QUEUED";
+        showBanner(queued ? "warn" : true, text);
+        showSteps([
+          { node: r.handledBy, action: "insert trip " + r.row.trip_id, replication: r.replication, ms: r.ms },
+        ]);
+        var c = await api("/api/step4/copies/" + r.row.trip_id);
+        if (!c.error) $("copiesArea").innerHTML = renderCopyTable("Trip " + r.row.trip_id + " across nodes", c.out);
+        await refreshStatus();
+      }
+
+      refreshStatus();
+    </script>
+  </body>
+</html>

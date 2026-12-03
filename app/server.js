@@ -209,6 +209,8 @@ app.post(
   }),
 );
 
+app.use(require("./routes_step4"));
+
 app.listen(PORT, () =>
   console.log(`Node ${NODE_ID} web app on http://localhost:${PORT}`),
 );
