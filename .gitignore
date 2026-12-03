@@ -3,3 +3,6 @@ db/seed/
 tests/results/
 .env.cloud
 .claude/
+start.bat
+*.bat
+env.cloud

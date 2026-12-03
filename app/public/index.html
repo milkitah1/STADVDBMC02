@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MCO2 Distributed Database</title>
+    <style>
+      /* colors in one place so they are easy to change */
+      :root {
+        --bg: #0f1115;
+        --card: #181b22;
+        --border: #2a2f3a;
+        --text: #e6e8ee;
+        --muted: #9aa3b2;
+        --blue: #6ea8fe;
+        --green: #4ade80;
+        --red: #f87171;
+      }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: sans-serif;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 24px 16px;
+      }
+      h1 {
+        font-size: 1.6rem;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 0 0 12px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .box {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px 20px;
+        margin-top: 16px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .row > * {
+        flex: 1;
+        min-width: 200px;
+      }
+
+      /* the three node cards at the top */
+      .node {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .node.here {
+        border-color: var(--blue);
+      }
+      .node b {
+        display: block;
+        margin-bottom: 4px;
+      }
+
+      input,
+      select,
+      button {
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 0.95rem;
+        margin: 3px 0;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--blue);
+      }
+      .big {
+        background: var(--card);
+        text-align: left;
+        width: 100%;
+        padding: 12px;
+      }
+      .big span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin-top: 4px;
+      }
+
+      /* result area */
+      #banner {
+        border-radius: 10px;
+        padding: 12px 16px;
+        font-weight: bold;
+        border: 1px solid var(--border);
+      }
+      .good {
+        color: var(--green);
+        border-color: var(--green) !important;
+      }
+      .bad {
+        color: var(--red);
+        border-color: var(--red) !important;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.9rem;
+      }
+      th {
+        color: var(--muted);
+        font-weight: normal;
+      }
+      pre {
+        background: var(--bg);
+        border-radius: 10px;
+        padding: 12px;
+        overflow-x: auto;
+        font-size: 0.8rem;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--muted);
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Distributed Database Demo</h1>
+    <p class="muted">
+      NYC taxi trips stored on 3 computers (nodes). Pick any node and use the
+      data - the app hides where it really lives.
+    </p>
+
+    <!-- the three nodes -->
+    <div class="row" style="margin-top: 16px">
+      <div class="node" id="node1">
+        <b>Node 1 - Central</b><span class="muted">Has every trip</span>
+      </div>
+      <div class="node" id="node2">
+        <b>Node 2</b><span class="muted">Trips from Jan - Jun</span>
+      </div>
+      <div class="node" id="node3">
+        <b>Node 3</b><span class="muted">Trips from Jul - Dec</span>
+      </div>
+    </div>
+    <p class="muted" style="margin-top: 8px">
+      You are using the web app on <b id="me">...</b> (highlighted in blue).
+    </p>
+
+    <!-- step 1 -->
+    <div class="box">
+      <h2>1. Choose an isolation level</h2>
+      <p class="muted">
+        This setting decides how much transactions can "see" of each other while
+        they run at the same time.
+      </p>
+      <select id="level" onchange="setLevel()"></select>
+      <p class="muted" id="levelText" style="margin-top: 8px"></p>
+    </div>
+
+    <!-- step 2 -->
+    <div class="box">
+      <h2>2. Try it yourself</h2>
+      <p class="muted">Pick a trip, then read or change it from any node.</p>
+      <input id="id" type="number" placeholder="Trip ID" />
+      <button onclick="randomTrip()">Pick a random trip</button>
+      <br />
+      Use node
+      <select id="node">
+        <option>1</option>
+        <option>2</option>
+        <option>3</option>
+      </select>
+      <button onclick="doRead()">Read</button>
+      <br />
+      <input id="fare" type="number" step="0.01" placeholder="New fare" />
+      <button onclick="doWrite('update')">Update fare</button>
+      <button onclick="doWrite('delete')">Delete trip</button>
+    </div>
+
+    <!-- step 3 -->
+    <div class="box">
+      <h2>3. Run a demo</h2>
+      <p class="muted">
+        Each button starts several transactions at the same moment on different
+        nodes. Leave the Trip ID empty to use a random trip.
+      </p>
+      <div class="row">
+        <button class="big" onclick="runCase('1')">
+          Case 1: everyone reads
+          <span
+            >Nodes 1, 2, 3 read the same trip at once. Expect: same answer,
+            nobody waits.</span
+          >
+        </button>
+        <button class="big" onclick="runCase('2')">
+          Case 2: one writes, others read
+          <span
+            >Node 2 changes the fare while Nodes 1 and 3 read it. Expect:
+            readers see a steady value, then the change spreads.</span
+          >
+        </button>
+      </div>
+      <div class="row">
+        <button class="big" onclick="runCase('3')">
+          Case 3: everyone writes
+          <span
+            >Nodes 1, 2, 3 all change the fare at once. Expect: one value wins
+            and all copies agree.</span
+          >
+        </button>
+        <button class="big" onclick="runCase('3b')">
+          Case 3b: update vs delete
+          <span
+            >Node 1 updates while Node 2 deletes the same trip. Expect: all
+            copies agree on the result.</span
+          >
+        </button>
+      </div>
+      <br />
+      <button onclick="checkAll()">
+        Check the whole database (Node 1 = Node 2 + Node 3?)
+      </button>
+    </div>
+
+    <!-- results -->
+    <div class="box">
+      <h2>Result</h2>
+      <div id="banner" class="muted">Nothing yet. Run a demo above.</div>
+      <div id="stepsArea"></div>
+      <div id="copiesArea"></div>
+      <details>
+        <summary>Show raw data</summary>
+        <pre id="raw"></pre>
+      </details>
+    </div>
+
+    <script>
+      // short names for things we use a lot
+      var $ = function (id) {
+        return document.getElementById(id);
+      };
+
+      // what each isolation level means (plain English)
+      var levelText = {
+        "READ UNCOMMITTED":
+          "Can see other transactions' unsaved changes. Fastest, but least safe.",
+        "READ COMMITTED":
+          "Only sees saved changes, but reading twice can give different answers.",
+        "REPEATABLE READ":
+          "Reading twice always gives the same answer. This is the level our app uses.",
+        SERIALIZABLE:
+          "Strictest: acts as if transactions run one by one. Safest, but readers can block writers.",
+      };
+
+      // send a request to the server and get the answer back
+      async function api(url, body) {
+        var options = {};
+        if (body) {
+          options = {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          };
+        }
+        var response = await fetch(url, options);
+        return response.json();
+      }
+
+      // make text safe to put inside the page
+      function safe(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      }
+
+      // ----- showing results -----
+
+      // the colored message at the top of the result box
+      function showBanner(good, text) {
+        $("banner").className = good ? "good" : "bad";
+        $("banner").innerHTML = safe(text);
+      }
+
+      // table: what each node did
+      function showSteps(steps) {
+        var html =
+          "<table><tr><th>Node</th><th>What it did</th><th>Result</th><th>Time</th></tr>";
+        for (var i = 0; i < steps.length; i++) {
+          var s = steps[i];
+          var result = "Done";
+          if (s.error) {
+            result = "Error: " + s.error;
+          } else if (s.action == "read") {
+            result = "Saw fare " + s.fare;
+            if (s.repeatable === true) result += " (same when read again)";
+            if (s.repeatable === false) result += " (CHANGED when read again!)";
+          } else if (s.replication) {
+            var parts = [];
+            for (var node in s.replication)
+              parts.push("node " + node + ": " + s.replication[node]);
+            result = "Copied to " + parts.join(", ");
+          }
+          html +=
+            "<tr><td>Node " +
+            s.node +
+            "</td><td>" +
+            safe(s.action) +
+            "</td><td>" +
+            safe(result) +
+            "</td><td>" +
+            (s.ms || "") +
+            " ms</td></tr>";
+        }
+        $("stepsArea").innerHTML =
+          "<p class='muted' style='margin-top:14px'>What happened</p>" +
+          html +
+          "</table>";
+      }
+
+      // table: the trip as stored on each node
+      function showCopies(copies) {
+        var html =
+          "<table><tr><th>Node</th><th>Fare</th><th>Version</th><th>Deleted?</th></tr>";
+        for (var node in copies) {
+          var row = copies[node];
+          if (row) {
+            html +=
+              "<tr><td>Node " +
+              node +
+              "</td><td>" +
+              row.fare_amount +
+              "</td><td>" +
+              row.version +
+              "</td><td>" +
+              (row.is_deleted ? "yes" : "no") +
+              "</td></tr>";
+          } else {
+            html +=
+              "<tr><td>Node " +
+              node +
+              "</td><td colspan='3'>(not found)</td></tr>";
+          }
+        }
+        $("copiesArea").innerHTML =
+          "<p class='muted' style='margin-top:14px'>The trip on each node (they should match)</p>" +
+          html +
+          "</table>";
+      }
+
+      // clear the tables and show the raw data
+      function showRaw(data) {
+        $("raw").textContent = JSON.stringify(data, null, 2);
+      }
+      function clearTables() {
+        $("stepsArea").innerHTML = "";
+        $("copiesArea").innerHTML = "";
+      }
+
+      // ----- the buttons -----
+
+      async function init() {
+        var info = await api("/api/info");
+        $("me").textContent = "Node " + info.nodeId;
+        $("node" + info.nodeId).className = "node here";
+        $("node").value = info.nodeId;
+        for (var i = 0; i < info.levels.length; i++) {
+          var option = document.createElement("option");
+          option.textContent = info.levels[i];
+          $("level").appendChild(option);
+        }
+        $("level").value = info.isolation;
+        $("levelText").textContent = levelText[info.isolation];
+      }
+
+      async function setLevel() {
+        var r = await api("/api/isolation", { level: $("level").value });
+        $("levelText").textContent = levelText[r.isolation];
+      }
+
+      async function randomTrip() {
+        var r = await api("/api/random?node=2");
+        $("id").value = r.trip_id;
+        $("fare").value = r.fare_amount;
+        clearTables();
+        showBanner(
+          true,
+          "Picked trip " + r.trip_id + " (fare " + r.fare_amount + ")",
+        );
+        showRaw(r);
+      }
+
+      async function doRead() {
+        var r = await api("/api/read", {
+          node: $("node").value,
+          id: $("id").value,
+        });
+        showRaw(r);
+        clearTables();
+        if (r.error) return showBanner(false, r.error);
+        if (!r.row) return showBanner(false, "Trip not found");
+        showBanner(
+          true,
+          "Trip " + r.row.trip_id + " read from node " + r.servedBy,
+        );
+        showSteps([
+          {
+            node: r.servedBy,
+            action: "read",
+            fare: r.row.fare_amount,
+            ms: r.ms,
+          },
+        ]);
+      }
+
+      async function doWrite(type) {
+        var r = await api("/api/write", {
+          node: $("node").value,
+          type: type,
+          id: $("id").value,
+          fields: { fare_amount: $("fare").value },
+        });
+        showRaw(r);
+        clearTables();
+        if (r.error) return showBanner(false, r.error);
+        var text = type + " done at node " + r.handledBy;
+        if (r.handledBy != $("node").value) {
+          text +=
+            " (you used node " +
+            $("node").value +
+            ", it passed the request to where the trip is stored)";
+        }
+        showBanner(true, text);
+        showSteps([
+          {
+            node: r.handledBy,
+            action: type,
+            replication: r.replication,
+            ms: r.ms,
+          },
+        ]);
+        var c = await api("/api/copies/" + $("id").value);
+        if (!c.error) showCopies(c.out);
+      }
+
+      async function runCase(n) {
+        showBanner(true, "Running...");
+        clearTables();
+        var r = await api("/api/case/" + n, { id: $("id").value });
+        showRaw(r);
+        if (r.error) return showBanner(false, r.error);
+        var word = r.consistent ? "CONSISTENT" : "INCONSISTENT";
+        showBanner(
+          r.consistent,
+          word +
+            " - case " +
+            n +
+            ", trip " +
+            r.id +
+            ", isolation: " +
+            r.isolation,
+        );
+        showSteps(r.steps);
+        showCopies(r.finalCopies);
+      }
+
+      async function checkAll() {
+        var r = await api("/api/consistency");
+        showRaw(r);
+        clearTables();
+        if (r.error) return showBanner(false, r.error);
+        if (r.consistent)
+          showBanner(true, "Consistent - Node 1 matches Node 2 + Node 3");
+        else
+          showBanner(
+            false,
+            "Mismatch found between Node 1 and Node 2 / Node 3",
+          );
+      }
+
+      init();
+    </script>
+  </body>
+</html>
